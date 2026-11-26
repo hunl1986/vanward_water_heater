@@ -1,4 +1,8 @@
-# 万和热水器 Home Assistant 集成 (v1.0.7)
+# 万和热水器 Home Assistant 集成 (v1.0.8)
+
+## v1.0.8 变更：集成元数据修正（为通过 HACS 校验）
+
+`manifest.json` 里的 `documentation`、`issue_tracker` 改指向本仓库，`codeowners` 补上 `@hunl1986`，版本号升到 1.0.8；功能代码与 v1.0.7 完全一致，已装 v1.0.7 的不用急着升级。
 
 ## v1.0.6 起：云接口参数与指令改为三步填写（v1.0.7 去掉预填）
 
@@ -87,7 +91,7 @@ https://rubyapi.vanward.com/api/v1/public-device-service/voiceControl
 
 ## 通过 HACS 安装（自定义存储库）
 
-本仓库按 HACS 自定义存储库规范组织好了：根目录有 `hacs.json`，集成代码在 `custom_components/vanward_water_heater`，每个版本都打了对应的 release tag（当前 `v1.0.7`）。
+本仓库按 HACS 自定义存储库规范组织好了：根目录有 `hacs.json`，集成代码在 `custom_components/vanward_water_heater`，每个版本都打了对应的 release tag（当前 `v1.0.8`）。
 
 1. 打开 HACS → 左侧选「集成」→ 右上角三点菜单 → 「自定义存储库」
 2. 仓库地址填 `https://github.com/hunl1986/vanward_water_heater`，类别选「集成（Integration）」，点添加
