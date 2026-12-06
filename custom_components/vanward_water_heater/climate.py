@@ -33,6 +33,7 @@ async def async_setup_entry(
             hass,
             data["mqtt_client"],
             data["cloud_client"],
+            data["state_store"],
             entry.entry_id,
         )
     ])
@@ -54,11 +55,12 @@ class VanwardWaterHeaterClimate(ClimateEntity):
     _attr_unique_id = "wh100"
     _attr_should_poll = False
 
-    def __init__(self, hass, mqtt_client, cloud_client, entry_id):
+    def __init__(self, hass, mqtt_client, cloud_client, state_store, entry_id):
         """Initialize the climate entity."""
         self.hass = hass
         self.mqtt_client = mqtt_client
         self.cloud_client = cloud_client
+        self.state_store = state_store
         self._entry_id = entry_id
         self._hvac_mode = HVACMode.OFF
         self._target_temp = 42
@@ -126,6 +128,8 @@ class VanwardWaterHeaterClimate(ClimateEntity):
     def _apply_hvac_mode(self, hvac_mode: HVACMode) -> None:
         """更新状态并通过云接口下发开关指令."""
         self._hvac_mode = hvac_mode
+        # 同步给共享状态，温度快捷按钮据此判断是否允许调温
+        self.state_store.set_power(hvac_mode == HVACMode.HEAT)
         self.async_write_ha_state()
 
         # 控制指令改走万和云 voiceControl 接口（请求头与请求数据取自 flows.json）

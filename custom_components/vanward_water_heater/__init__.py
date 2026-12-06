@@ -20,6 +20,7 @@ from homeassistant.const import (
     Platform,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.typing import ConfigType
 import homeassistant.helpers.config_validation as cv
 
@@ -47,7 +48,7 @@ from .const import (  # noqa: F401 - 常量集中定义，统一在这里导出�
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: list[Platform] = [Platform.CLIMATE, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS: list[Platform] = [Platform.CLIMATE, Platform.SENSOR, Platform.BUTTON]
 
 CONFIG_SCHEMA = cv.empty_config_schema(DOMAIN)
 
@@ -60,7 +61,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Vanward Water Heater from a config entry."""
-    from .mqtt_client import MQTTClient
+    from .mqtt_client import (
+        MQTTClient,
+        SIGNAL_COMMAND_RECEIVED,
+        SIGNAL_STATE_UPDATE,
+    )
+    from .state_store import VanwardStateStore
     from .udp_listener import UDPListener
     from .vanward_cloud import VanwardCloudClient
     from .vanward_payload import VanwardCommandSet
@@ -90,6 +96,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # 创建云接口客户端，控制指令（开关/温度）通过 HTTP 发送到万和云
     cloud_client = VanwardCloudClient(hass, command_set)
 
+    # 共享的开关状态记录：温度快捷按钮据此判断要不要下发调温指令
+    # （只订阅已有的两个信号，UDP 报文解析与 MQTT 收发逻辑均未改动）
+    state_store = VanwardStateStore()
+    entry.async_on_unload(
+        async_dispatcher_connect(hass, SIGNAL_STATE_UPDATE, state_store.handle_state_update)
+    )
+    entry.async_on_unload(
+        async_dispatcher_connect(hass, SIGNAL_COMMAND_RECEIVED, state_store.handle_command)
+    )
+
     configured = command_set.supported_temperatures
     if command_set.user_id and command_set.device_id and command_set.namespace and configured:
         _LOGGER.info(
@@ -110,6 +126,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "mqtt_client": mqtt_client,
         "udp_listener": udp_listener,
         "cloud_client": cloud_client,
+        "state_store": state_store,
     }
 
     # 设置实体
@@ -176,32 +193,15 @@ def _send_discovery_configs(mqtt_client) -> None:
     }
     mqtt_client.publish("homeassistant/climate/wanghe/config", json.dumps(climate_config), retain=True)
 
-    # 开关实体配置
-    switch_38_config = {
-        "name": "温度设置38度",
-        "command_topic": TOPIC_SWITCH_38,
-        "state_topic": TOPIC_SWITCH_38,
-        "unique_id": "wh101",
-        "device": device_info,
-        "payload_on": "ON",
-        "payload_off": "OFF",
-        "state_on": "ON",
-        "state_off": "OFF",
-    }
-    mqtt_client.publish("homeassistant/switch/wanghe_switch_38/config", json.dumps(switch_38_config), retain=True)
-
-    switch_42_config = {
-        "name": "温度设置42度",
-        "command_topic": TOPIC_SWITCH_42,
-        "state_topic": TOPIC_SWITCH_42,
-        "unique_id": "wh102",
-        "device": device_info,
-        "payload_on": "ON",
-        "payload_off": "OFF",
-        "state_on": "ON",
-        "state_off": "OFF",
-    }
-    mqtt_client.publish("homeassistant/switch/wanghe_switch_42/config", json.dumps(switch_42_config), retain=True)
+    # 旧的快捷温度开关发现配置：v1.0.9 起 38/42 改为按钮（button.py），
+    # 这里用空的 retain 消息删除旧的 MQTT 开关实体，避免升级后残留两个开关
+    for legacy_topic in (
+        "homeassistant/switch/wanghe_switch_38/config",
+        "homeassistant/switch/wanghe_switch_42/config",
+        TOPIC_SWITCH_38,
+        TOPIC_SWITCH_42,
+    ):
+        mqtt_client.publish(legacy_topic, "", retain=True)
 
     # 传感器配置
     sensors = [
@@ -236,5 +236,3 @@ def _send_discovery_configs(mqtt_client) -> None:
     time.sleep(0.5)
     mqtt_client.publish(TOPIC_TEMP_CMD, "42", retain=True)
     mqtt_client.publish(TOPIC_MODE_CMD, "off", retain=True)
-    mqtt_client.publish(TOPIC_SWITCH_38, "OFF", retain=True)
-    mqtt_client.publish(TOPIC_SWITCH_42, "OFF", retain=True)

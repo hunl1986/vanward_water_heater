@@ -1,4 +1,13 @@
-# 万和热水器 Home Assistant 集成 (v1.0.8)
+# 万和热水器 Home Assistant 集成 (v1.0.9)
+
+## v1.0.9 变更：快捷温度改为按钮，且只在开机时生效
+
+原来「温度设置38度」「温度设置42度」是两个 switch 实体，现在改成 **按钮（button）**：
+
+- 按下按钮时先判断热水器状态：**加热（打开）状态**才把温度设成 38℃ / 42℃；**关闭状态啥也不做**，只在日志里记一条「热水器已关闭，忽略…」；
+- 状态判断只看 UDP 报文里的开关状态（以及 MQTT 开关状态主题的回显），UDP 报文解析、状态刷新、传感器上报逻辑都没改；
+- 按钮是一次性动作，不再有开关的 ON/OFF 状态，也就没有"两个开关互斥"这套逻辑了；`switch.py` 已删除，并会清掉旧的 MQTT 开关发现配置，避免 HA 里残留两个用不了的开关实体；
+- 实体 unique_id 改为 `wh_button_38` / `wh_button_42`（旧的 `wh138` / `wh142` 开关实体升级后会变成不可用，手动删掉即可）。
 
 ## v1.0.8 变更：集成元数据修正（为通过 HACS 校验）
 
@@ -74,7 +83,7 @@ https://rubyapi.vanward.com/api/v1/public-device-service/voiceControl
   - 总耗水量（立方米）
   - 实时耗气量（立方米）
   - 总耗气量（立方米）
-- 🔘 **快捷开关**：一键设置38°C/42°C，两个温度互斥切换
+- 🔘 **快捷按钮**：`温度设置38度` / `温度设置42度`，热水器加热中按下即设为该温度；关机状态按下无效
 - 📡 **自动发现**：MQTT自动发现，所有实体自动注册到Home Assistant
 
 ## 集成图标
@@ -91,7 +100,7 @@ https://rubyapi.vanward.com/api/v1/public-device-service/voiceControl
 
 ## 通过 HACS 安装（自定义存储库）
 
-本仓库按 HACS 自定义存储库规范组织好了：根目录有 `hacs.json`，集成代码在 `custom_components/vanward_water_heater`，每个版本都打了对应的 release tag（当前 `v1.0.8`）。
+本仓库按 HACS 自定义存储库规范组织好了：根目录有 `hacs.json`，集成代码在 `custom_components/vanward_water_heater`，每个版本都打了对应的 release tag（当前 `v1.0.9`）。
 
 1. 打开 HACS → 左侧选「集成」→ 右上角三点菜单 → 「自定义存储库」
 2. 仓库地址填 `https://github.com/hunl1986/vanward_water_heater`，类别选「集成（Integration）」，点添加
@@ -135,8 +144,8 @@ v1.0.2 起这些主题只用于状态同步，不再承载控制指令：
 |------|------|------|
 | homeassistant/climate/wanghe/set | 状态回传 | 由UDP报文解析后发布设定温度（如"42"） |
 | homeassistant/climate/wanghe_heat/set | 状态回传 | 由UDP报文解析后发布开关状态，"off"关机/"heat"开机 |
-| homeassistant/switch/wanghe_switch_38/set | 状态同步 | 两个预设开关互斥显示用，"ON"/"OFF" |
-| homeassistant/switch/wanghe_switch_42/set | 状态同步 | 两个预设开关互斥显示用，"ON"/"OFF" |
+| homeassistant/switch/wanghe_switch_38/set | 已废弃 | v1.0.9 起不再使用（快捷温度改为按钮），启动时会清空 retained 消息 |
+| homeassistant/switch/wanghe_switch_42/set | 已废弃 | 同上 |
 | homeassistant/sensor/wanghe_sensor_*/state | 设备→HA | 各传感器状态上报 |
 
 ## 故障排查
