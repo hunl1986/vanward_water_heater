@@ -1,113 +1,43 @@
 {
     "config": {
         "abort": {
-            "already_configured": "设备已配置"
+            "already_configured": "这台设备已经添加过了"
         },
         "error": {
-            "cannot_connect": "无法连接MQTT服务器：{error_msg}",
-            "invalid_auth": "用户名或密码错误",
-            "unknown": "发生未知错误：{error_msg}",
-            "invalid_user_id": "USER_ID 格式不正确（6~64 位字母、数字或 - _ . :）",
-            "invalid_device_id": "DEVICE_ID 格式不正确（6~64 位字母、数字或 - _ . :）",
-            "invalid_namespace": "NAMESPACE 格式不正确（例如 Vanward.Iot.Device.Control）",
-            "invalid_message_id": "messageId 格式不正确（形如 15B1E85C-1DA0-4973-8FFB-7BB30AFA1D85）",
-            "invalid_timestamp": "timestamp 必须是纯数字（秒级时间戳，如 1699845258）",
-            "invalid_signature": "signature 必须是 32 位十六进制字符"
+            "invalid_mobile": "手机号格式不正确，请填 11 位数字的手机号",
+            "invalid_password": "密码不能为空",
+            "invalid_auth": "万和账号登录失败：{error_msg}",
+            "cannot_connect": "连接万和云服务器失败：{error_msg}",
+            "no_device": "该万和账号下没有可添加的设备：{error_msg}",
+            "no_water_heater": "没有找到热水器：{error_msg}",
+            "mqtt_cannot_connect": "连接 MQTT 服务器失败：{error_msg}",
+            "unknown": "发生未知错误：{error_msg}"
         },
         "step": {
             "user": {
-                "title": "MQTT 连接",
-                "description": "请输入您的 MQTT 服务器连接信息\n{mqtt_note}",
+                "title": "万和账号登录",
+                "description": "输入「万和智能」App 的手机号和密码，登录成功后会自动列出这个账号下的所有热水器。",
                 "data": {
-                    "host": "MQTT服务器IP地址",
-                    "port": "MQTT端口",
-                    "username": "用户名（可选）",
-                    "password": "密码（可选）",
-                    "name": "设备名称"
+                    "mobile": "手机号",
+                    "password": "密码"
                 }
             },
-            "api": {
-                "title": "云接口参数（1/3）",
-                "description": "{progress}：USER_ID、DEVICE_ID、NAMESPACE 与打开/关闭指令\n已连接的 MQTT：{mqtt}",
+            "device": {
+                "title": "选择设备",
+                "description": "账号 {account} 下共找到 {count} 台热水器。\n下拉框显示顺序：别名｜设备类型｜型号｜在线状态｜设备号尾号。\n\n请手动选择要接入的那一台，选定后会自动进入下一步的 MQTT 设置。\n（这里只列出热水器，油烟机、壁挂炉等其它设备不会显示）",
                 "data": {
-                    "user_id": "设备USER_ID",
-                    "device_id": "设备DEVICE_ID",
-                    "namespace": "设备NAMESPACE",
-                    "on_message_id": "打开热水器messageId",
-                    "on_timestamp": "打开热水器 timestamp",
-                    "on_signature": "打开热水器signature",
-                    "off_message_id": "关闭热水器messageId",
-                    "off_timestamp": "关闭热水器 timestamp",
-                    "off_signature": "关闭热水器signature"
+                    "device_id": "设备"
                 }
             },
-            "temp_low": {
-                "title": "温度指令 30~39℃（2/3）",
-                "description": "{progress}：30~39℃ 每条指令的 messageId、timestamp、signature\nMQTT：{mqtt}",
+            "mqtt": {
+                "title": "MQTT 服务器设置",
+                "description": "当前设备：{device}\n\n填写 MQTT 服务器后，本集成会把设备状态发布到 MQTT，并在 Home Assistant 中自动发现实体。\n如果暂时不用 MQTT，「MQTT 服务器地址」留空即可跳过这一步。{error_msg}",
                 "data": {
-                    "30_message_id": "30度messageId",
-                    "30_timestamp": "30度 timestamp",
-                    "30_signature": "30度signature",
-                    "31_message_id": "31度messageId",
-                    "31_timestamp": "31度 timestamp",
-                    "31_signature": "31度signature",
-                    "32_message_id": "32度messageId",
-                    "32_timestamp": "32度 timestamp",
-                    "32_signature": "32度signature",
-                    "33_message_id": "33度messageId",
-                    "33_timestamp": "33度 timestamp",
-                    "33_signature": "33度signature",
-                    "34_message_id": "34度messageId",
-                    "34_timestamp": "34度 timestamp",
-                    "34_signature": "34度signature",
-                    "35_message_id": "35度messageId",
-                    "35_timestamp": "35度 timestamp",
-                    "35_signature": "35度signature",
-                    "36_message_id": "36度messageId",
-                    "36_timestamp": "36度 timestamp",
-                    "36_signature": "36度signature",
-                    "37_message_id": "37度messageId",
-                    "37_timestamp": "37度 timestamp",
-                    "37_signature": "37度signature",
-                    "38_message_id": "38度messageId",
-                    "38_timestamp": "38度 timestamp",
-                    "38_signature": "38度signature",
-                    "39_message_id": "39度messageId",
-                    "39_timestamp": "39度 timestamp",
-                    "39_signature": "39度signature"
-                }
-            },
-            "temp_high": {
-                "title": "温度指令 40~48℃（3/3）",
-                "description": "{progress}：40~48℃ 每条指令的 messageId、timestamp、signature，提交后完成添加\nMQTT：{mqtt}",
-                "data": {
-                    "40_message_id": "40度messageId",
-                    "40_timestamp": "40度 timestamp",
-                    "40_signature": "40度signature",
-                    "41_message_id": "41度messageId",
-                    "41_timestamp": "41度 timestamp",
-                    "41_signature": "41度signature",
-                    "42_message_id": "42度messageId",
-                    "42_timestamp": "42度 timestamp",
-                    "42_signature": "42度signature",
-                    "43_message_id": "43度messageId",
-                    "43_timestamp": "43度 timestamp",
-                    "43_signature": "43度signature",
-                    "44_message_id": "44度messageId",
-                    "44_timestamp": "44度 timestamp",
-                    "44_signature": "44度signature",
-                    "45_message_id": "45度messageId",
-                    "45_timestamp": "45度 timestamp",
-                    "45_signature": "45度signature",
-                    "46_message_id": "46度messageId",
-                    "46_timestamp": "46度 timestamp",
-                    "46_signature": "46度signature",
-                    "47_message_id": "47度messageId",
-                    "47_timestamp": "47度 timestamp",
-                    "47_signature": "47度signature",
-                    "48_message_id": "48度messageId",
-                    "48_timestamp": "48度 timestamp",
-                    "48_signature": "48度signature"
+                    "host": "MQTT 服务器地址",
+                    "port": "端口",
+                    "username": "用户名",
+                    "password": "密码",
+                    "name": "名称"
                 }
             }
         }
@@ -140,14 +70,6 @@
             },
             "zhql": {
                 "name": "总耗气量"
-            }
-        },
-        "switch": {
-            "temp_38": {
-                "name": "温度设置38度"
-            },
-            "temp_42": {
-                "name": "温度设置42度"
             }
         }
     }

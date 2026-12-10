@@ -42,13 +42,19 @@ INDEX_TOTAL_GAS = 17      # 总耗气量
 class UDPListener:
     """UDP listener for water heater status broadcasts."""
 
-    def __init__(self, hass: HomeAssistant, mqtt_client) -> None:
-        """Initialize UDP listener."""
+    def __init__(self, hass: HomeAssistant, mqtt_client=None) -> None:
+        """Initialize UDP listener（mqtt_client 可为 None，此时只走本地信号）."""
         self.hass = hass
         self.mqtt_client = mqtt_client
         self._running = False
         self._thread: threading.Thread | None = None
         self._sock: socket.socket | None = None
+
+    def _publish(self, topic: str, payload: str, retain: bool = True) -> None:
+        """有 MQTT 通道时才发布（新配置默认不再依赖 MQTT）."""
+        if self.mqtt_client is None:
+            return
+        self.mqtt_client.publish(topic, payload, retain=retain)
 
     def start(self) -> None:
         """Start UDP listener in background thread."""
@@ -132,24 +138,24 @@ class UDPListener:
             total_water = round(status[INDEX_TOTAL_WATER] / 10, 2)
             total_gas = round(status[INDEX_TOTAL_GAS] / 10, 3)
 
-            # 发布到MQTT
-            self.mqtt_client.publish(TOPIC_SENSOR_KGZT, switch_state, retain=True)
-            self.mqtt_client.publish(TOPIC_SENSOR_SDWD, str(set_temp), retain=True)
-            self.mqtt_client.publish(TOPIC_SENSOR_DQSW, str(current_temp), retain=True)
-            self.mqtt_client.publish(TOPIC_SENSOR_JSWD, str(inlet_temp), retain=True)
-            self.mqtt_client.publish(TOPIC_SENSOR_XHZT, cruise_mode, retain=True)
-            self.mqtt_client.publish(TOPIC_SENSOR_SSCS, str(real_time_water), retain=True)
-            self.mqtt_client.publish(TOPIC_SENSOR_ZHSL, str(total_water), retain=True)
-            self.mqtt_client.publish(TOPIC_SENSOR_SSHQ, str(real_time_gas), retain=True)
-            self.mqtt_client.publish(TOPIC_SENSOR_ZHQL, str(total_gas), retain=True)
+            # 发布到MQTT（没有 MQTT 通道时内部会直接跳过）
+            self._publish(TOPIC_SENSOR_KGZT, switch_state)
+            self._publish(TOPIC_SENSOR_SDWD, str(set_temp))
+            self._publish(TOPIC_SENSOR_DQSW, str(current_temp))
+            self._publish(TOPIC_SENSOR_JSWD, str(inlet_temp))
+            self._publish(TOPIC_SENSOR_XHZT, cruise_mode)
+            self._publish(TOPIC_SENSOR_SSCS, str(real_time_water))
+            self._publish(TOPIC_SENSOR_ZHSL, str(total_water))
+            self._publish(TOPIC_SENSOR_SSHQ, str(real_time_gas))
+            self._publish(TOPIC_SENSOR_ZHQL, str(total_gas))
 
             # 同步状态到climate实体
             if switch_state == "打开":
-                self.mqtt_client.publish("homeassistant/climate/wanghe_heat/set", "heat", retain=True)
+                self._publish("homeassistant/climate/wanghe_heat/set", "heat")
             else:
-                self.mqtt_client.publish("homeassistant/climate/wanghe_heat/set", "off", retain=True)
+                self._publish("homeassistant/climate/wanghe_heat/set", "off")
 
-            self.mqtt_client.publish("homeassistant/climate/wanghe/set", str(set_temp), retain=True)
+            self._publish("homeassistant/climate/wanghe/set", str(set_temp))
 
             # 通知实体更新
             state_data = {

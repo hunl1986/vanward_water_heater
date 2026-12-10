@@ -1,11 +1,18 @@
-"""万和热水器 Home Assistant 自定义集成."""
+"""万和热水器 Home Assistant 自定义集成.
+
+运行时的两条通道：
+
+* **云端 websocket**（``vanward_ws.py``）：手机号 + 密码登录后自动拿到设备信息，
+  负责状态推送与开关 / 调温控制，不需要任何签名；
+* **局域网 UDP 7799**（``udp_listener.py``）：设备在局域网广播的报文，
+  补充当前水温、进水温度等本地实时数据；
+* **MQTT**（``mqtt_client.py``）：第 3 屏填写服务器后启用，负责状态发布与
+  Home Assistant 自动发现；服务器地址留空则不启用。
+"""
 from __future__ import annotations
 
-import logging
 import json
-import socket
-import threading
-import time
+import logging
 from typing import Any
 
 import voluptuous as vol
@@ -13,21 +20,26 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     CONF_HOST,
+    CONF_NAME,
+    CONF_PASSWORD,
     CONF_PORT,
     CONF_USERNAME,
-    CONF_PASSWORD,
-    CONF_NAME,
     Platform,
 )
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.typing import ConfigType
 import homeassistant.helpers.config_validation as cv
 
 from .const import (  # noqa: F401 - 常量集中定义，统一在这里导出给各平台使用
+    CONF_ALIAS,
     CONF_COMMANDS,
     CONF_DEVICE_ID,
+    CONF_DEVICE_TYPE,
+    CONF_MODEL,
+    CONF_MOBILE,
     CONF_NAMESPACE,
+    CONF_SW_VERSION,
     CONF_USER_ID,
     DOMAIN,
     TOPIC_MODE_CMD,
@@ -53,6 +65,31 @@ PLATFORMS: list[Platform] = [Platform.CLIMATE, Platform.SENSOR, Platform.BUTTON]
 CONFIG_SCHEMA = cv.empty_config_schema(DOMAIN)
 
 
+def build_device_info(entry_data: dict[str, Any]) -> dict[str, Any]:
+    """按选中的设备生成 DeviceInfo，让 HA 里显示真实别名与型号."""
+    device_id = str(entry_data.get(CONF_DEVICE_ID) or "wanghe101")
+    device_type = str(entry_data.get(CONF_DEVICE_TYPE) or "").strip()
+    model = str(entry_data.get(CONF_MODEL) or "").strip()
+    info: dict[str, Any] = {
+        "identifiers": {(DOMAIN, device_id)},
+        "name": entry_data.get(CONF_ALIAS) or device_type or "万和热水器",
+        "manufacturer": "Vanward 万和",
+        # 型号一栏带上设备类型，HA 里能直接看出是热水器还是抽油烟机
+        "model": " ".join(part for part in (device_type, model) if part)
+        or "燃气热水器",
+    }
+    if entry_data.get(CONF_SW_VERSION):
+        info["sw_version"] = entry_data[CONF_SW_VERSION]
+    return info
+
+
+def entity_unique_id(entry_data: dict[str, Any], suffix: str) -> str:
+    """实体 unique_id：同一台设备用 DeviceId 前缀，可同时添加多台设备."""
+    device_id = str(entry_data.get(CONF_DEVICE_ID) or "")
+    prefix = device_id[-12:] if device_id else "wanghe"
+    return f"{prefix}_{suffix}"
+
+
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Set up the Vanward Water Heater component."""
     hass.data.setdefault(DOMAIN, {})
@@ -70,34 +107,57 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     from .udp_listener import UDPListener
     from .vanward_cloud import VanwardCloudClient
     from .vanward_payload import VanwardCommandSet
+    from .vanward_ws import VanwardWSClient
 
     hass.data.setdefault(DOMAIN, {})
 
-    mqtt_host = entry.data[CONF_HOST]
-    mqtt_port = entry.data[CONF_PORT]
-    mqtt_username = entry.data.get(CONF_USERNAME, "")
-    mqtt_password = entry.data.get(CONF_PASSWORD, "")
+    # MQTT 服务器（第 3 屏填写过才启用），恢复原来的状态发布与自动发现
+    mqtt_client = None
+    if entry.data.get(CONF_HOST):
+        mqtt_client = MQTTClient(
+            hass,
+            entry.data[CONF_HOST],
+            entry.data[CONF_PORT],
+            entry.data.get(CONF_USERNAME, ""),
+            entry.data.get(CONF_PASSWORD, ""),
+        )
+        await hass.async_add_executor_job(mqtt_client.connect)
+        await hass.async_add_executor_job(
+            _send_discovery_configs, mqtt_client, entry.data
+        )
+        _LOGGER.info(
+            "MQTT 已启用：%s:%s",
+            entry.data[CONF_HOST],
+            entry.data[CONF_PORT],
+        )
+    else:
+        _LOGGER.info("未配置 MQTT 服务器，状态只走云端 websocket 与局域网 UDP")
 
-    # 创建MQTT客户端
-    mqtt_client = MQTTClient(
-        hass,
-        mqtt_host,
-        mqtt_port,
-        mqtt_username,
-        mqtt_password
-    )
-
-    # 创建UDP监听器，接收热水器状态
+    # 局域网 UDP 状态（没有 MQTT 也能单独工作）
     udp_listener = UDPListener(hass, mqtt_client)
+    await hass.async_add_executor_job(udp_listener.start)
 
-    # 云接口参数（USER_ID / DEVICE_ID / NAMESPACE / 各条指令的 messageId 等）来自配置条目
+    # 云端 websocket：登录后负责状态推送与控制（实体建好之后再连，
+    # 这样首包状态一定有人接）
+    ws_client: VanwardWSClient | None = None
+    if entry.data.get(CONF_MOBILE) and entry.data.get(CONF_DEVICE_ID):
+        ws_client = VanwardWSClient(hass, entry.data)
+        _LOGGER.info(
+            "万和云通道准备就绪：%s（%s）",
+            entry.data.get(CONF_ALIAS) or entry.title,
+            entry.data.get(CONF_DEVICE_ID),
+        )
+    else:
+        _LOGGER.warning(
+            "配置条目里没有手机号 / 设备号，云端通道未启动；"
+            "开关与调温将不可用，请删除集成后重新添加"
+        )
+
+    # 旧版 voiceControl 指令集（只在老配置里存在，作为兜底）
     command_set = VanwardCommandSet.from_entry_data(entry.data)
-
-    # 创建云接口客户端，控制指令（开关/温度）通过 HTTP 发送到万和云
     cloud_client = VanwardCloudClient(hass, command_set)
 
     # 共享的开关状态记录：温度快捷按钮据此判断要不要下发调温指令
-    # （只订阅已有的两个信号，UDP 报文解析与 MQTT 收发逻辑均未改动）
     state_store = VanwardStateStore()
     entry.async_on_unload(
         async_dispatcher_connect(hass, SIGNAL_STATE_UPDATE, state_store.handle_state_update)
@@ -106,46 +166,33 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         async_dispatcher_connect(hass, SIGNAL_COMMAND_RECEIVED, state_store.handle_command)
     )
 
-    configured = command_set.supported_temperatures
-    if command_set.user_id and command_set.device_id and command_set.namespace and configured:
-        _LOGGER.info(
-            "云接口参数已加载：可用温度 %s",
-            ", ".join(str(item) for item in configured),
-        )
-    else:
-        _LOGGER.warning(
-            "配置条目里缺少云接口参数（USER_ID / DEVICE_ID / NAMESPACE 或指令的 messageId/timestamp/signature），"
-            "开关与调温不会下发；请删除集成后按向导重新填写"
-        )
-
-    # 启动MQTT连接和UDP监听
-    await hass.async_add_executor_job(mqtt_client.connect)
-    await hass.async_add_executor_job(udp_listener.start)
-
     hass.data[DOMAIN][entry.entry_id] = {
         "mqtt_client": mqtt_client,
         "udp_listener": udp_listener,
         "cloud_client": cloud_client,
+        "ws_client": ws_client,
         "state_store": state_store,
+        "device_info": build_device_info(entry.data),
+        "entry_data": dict(entry.data),
     }
 
-    # 设置实体
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
-    # 发送初始配置到MQTT
-    await hass.async_add_executor_job(_send_discovery_configs, mqtt_client)
+    if ws_client is not None:
+        await ws_client.async_start()
 
     return True
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """把旧配置升级到 v2：不再填充任何默认值，云接口参数需重新添加集成时填写."""
-    if entry.version == 1:
-        hass.config_entries.async_update_entry(entry, version=2)
-        _LOGGER.warning(
-            "旧配置已升级到 v2，但没有云接口参数（USER_ID / DEVICE_ID / NAMESPACE 与各条指令），"
-            "开关和调温不会下发，请删除集成后按向导重新填写"
-        )
+    """把旧配置升级到 v3：登录方式改为手机号 + 密码，需要重新添加."""
+    if entry.version < 3:
+        hass.config_entries.async_update_entry(entry, version=3)
+        if not entry.data.get(CONF_MOBILE):
+            _LOGGER.warning(
+                "旧配置已升级到 v3，但里面没有手机号 / 密码，云端通道不会启动；"
+                "请删除该集成后重新添加（只需手机号、密码和选一台设备）"
+            )
     return True
 
 
@@ -155,26 +202,39 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     if unload_ok:
         data = hass.data[DOMAIN].pop(entry.entry_id)
-        data["mqtt_client"].disconnect()
+        ws_client = data.get("ws_client")
+        if ws_client is not None:
+            await ws_client.async_stop()
         data["udp_listener"].stop()
+        mqtt_client = data.get("mqtt_client")
+        if mqtt_client is not None:
+            mqtt_client.disconnect()
 
     return unload_ok
 
 
-def _send_discovery_configs(mqtt_client) -> None:
-    """发送MQTT发现配置，自动注册实体."""
-    import paho.mqtt.publish as publish
+def _send_discovery_configs(mqtt_client, entry_data: dict[str, Any] | None = None) -> None:
+    """发送MQTT发现配置（第 3 屏填了 MQTT 服务器才调用）."""
     import time
+
+    entry_data = entry_data or {}
     time.sleep(2)  # 等待MQTT连接建立
 
     device_info = {
-        "identifiers": ["wanghe101"],
-        "name": "万和热水器",
+        "identifiers": [str(entry_data.get(CONF_DEVICE_ID) or "wanghe101")],
+        "name": entry_data.get(CONF_ALIAS) or "万和热水器",
         "manufacturer": "Vanward 万和",
-        "model": "燃气热水器",
+        "model": " ".join(
+            part
+            for part in (
+                str(entry_data.get(CONF_DEVICE_TYPE) or "").strip(),
+                str(entry_data.get(CONF_MODEL) or "").strip(),
+            )
+            if part
+        )
+        or "燃气热水器",
     }
 
-    # Climate 实体配置
     climate_config = {
         "name": "万和热水器",
         "modes": ["off", "heat"],
@@ -203,7 +263,6 @@ def _send_discovery_configs(mqtt_client) -> None:
     ):
         mqtt_client.publish(legacy_topic, "", retain=True)
 
-    # 传感器配置
     sensors = [
         ("wanghe_sensor_kgzt", "开关状态", None, None),
         ("wanghe_sensor_sdwd", "设定温度", "°C", "temperature"),
@@ -232,7 +291,6 @@ def _send_discovery_configs(mqtt_client) -> None:
             config["device_class"] = device_class
         mqtt_client.publish(f"homeassistant/sensor/{sensor_id}/config", json.dumps(config), retain=True)
 
-    # 设置初始默认值
     time.sleep(0.5)
     mqtt_client.publish(TOPIC_TEMP_CMD, "42", retain=True)
     mqtt_client.publish(TOPIC_MODE_CMD, "off", retain=True)

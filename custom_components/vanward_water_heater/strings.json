@@ -1,0 +1,76 @@
+{
+    "config": {
+        "abort": {
+            "already_configured": "This device has already been added"
+        },
+        "error": {
+            "invalid_mobile": "Invalid mobile number, 11 digits required",
+            "invalid_password": "Password is required",
+            "invalid_auth": "Vanward account login failed: {error_msg}",
+            "cannot_connect": "Cannot reach Vanward cloud: {error_msg}",
+            "no_device": "No device found on this Vanward account: {error_msg}",
+            "no_water_heater": "No water heater found: {error_msg}",
+            "mqtt_cannot_connect": "Cannot connect to the MQTT broker: {error_msg}",
+            "unknown": "Unexpected error: {error_msg}"
+        },
+        "step": {
+            "user": {
+                "title": "Vanward account login",
+                "description": "Enter the mobile number and password of the Vanward smart app. All devices on the account are listed after a successful login.\n\nThis is your Vanward account, not the MQTT broker.",
+                "data": {
+                    "mobile": "Mobile number",
+                    "password": "Password"
+                }
+            },
+            "device": {
+                "title": "Select device",
+                "description": "Found {count} water heater(s) on account {account}.\nEach entry shows: alias | device type | model | online state | device id tail.\n\nPick the device to add manually, then the MQTT step follows.\n(Only water heaters are listed; range hoods and other devices are hidden.)",
+                "data": {
+                    "device_id": "Device"
+                }
+            },
+            "mqtt": {
+                "title": "MQTT broker",
+                "description": "Selected device: {device}\n\nWith an MQTT broker configured, states are published to MQTT and entities are discovered by Home Assistant.\nLeave the broker address empty to skip MQTT.{error_msg}",
+                "data": {
+                    "host": "Broker address",
+                    "port": "Port",
+                    "username": "Username",
+                    "password": "Password",
+                    "name": "Name"
+                }
+            }
+        }
+    },
+    "entity": {
+        "sensor": {
+            "kgzt": {
+                "name": "Power state"
+            },
+            "sdwd": {
+                "name": "Target temperature"
+            },
+            "jswd": {
+                "name": "Inlet temperature"
+            },
+            "dqsw": {
+                "name": "Current water temperature"
+            },
+            "xhzt": {
+                "name": "Circulation state"
+            },
+            "sscs": {
+                "name": "Instant water flow"
+            },
+            "zhsl": {
+                "name": "Total water usage"
+            },
+            "sshq": {
+                "name": "Instant gas flow"
+            },
+            "zhql": {
+                "name": "Total gas usage"
+            }
+        }
+    }
+}

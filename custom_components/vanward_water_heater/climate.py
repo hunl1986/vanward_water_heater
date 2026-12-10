@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from . import DOMAIN
+from . import DOMAIN, entity_unique_id
 from .mqtt_client import SIGNAL_STATE_UPDATE, SIGNAL_COMMAND_RECEIVED
 
 _LOGGER = logging.getLogger(__name__)
@@ -28,69 +28,71 @@ async def async_setup_entry(
 ) -> None:
     """Set up Vanward Water Heater Climate entity."""
     data = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities([
-        VanwardWaterHeaterClimate(
-            hass,
-            data["mqtt_client"],
-            data["cloud_client"],
-            data["state_store"],
-            entry.entry_id,
-        )
-    ])
+    async_add_entities(
+        [
+            VanwardWaterHeaterClimate(
+                hass,
+                data["ws_client"],
+                data["cloud_client"],
+                data["state_store"],
+                data["device_info"],
+                data["entry_data"],
+                entry.entry_id,
+            )
+        ]
+    )
 
 
 class VanwardWaterHeaterClimate(ClimateEntity):
     """Representation of a Vanward Water Heater climate device."""
 
     _attr_has_entity_name = True
-    _attr_name = "万和热水器"
+    _attr_name = None
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_hvac_modes = [HVACMode.OFF, HVACMode.HEAT]
-    _attr_supported_features = (
-        ClimateEntityFeature.TARGET_TEMPERATURE
-    )
+    _attr_supported_features = ClimateEntityFeature.TARGET_TEMPERATURE
     _attr_min_temp = 30
     _attr_max_temp = 48
     _attr_target_temperature_step = 1
-    _attr_unique_id = "wh100"
     _attr_should_poll = False
 
-    def __init__(self, hass, mqtt_client, cloud_client, state_store, entry_id):
+    def __init__(
+        self,
+        hass,
+        ws_client,
+        cloud_client,
+        state_store,
+        device_info,
+        entry_data,
+        entry_id,
+    ):
         """Initialize the climate entity."""
         self.hass = hass
-        self.mqtt_client = mqtt_client
+        self.ws_client = ws_client
         self.cloud_client = cloud_client
         self.state_store = state_store
         self._entry_id = entry_id
+        self._attr_unique_id = entity_unique_id(entry_data, "climate")
+        self._attr_device_info = device_info
         self._hvac_mode = HVACMode.OFF
         self._target_temp = 42
         self._current_temp = None
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, "wanghe101")},
-            "name": "万和热水器",
-            "manufacturer": "Vanward 万和",
-            "model": "燃气热水器",
-        }
 
     async def async_added_to_hass(self) -> None:
         """Run when entity about to be added."""
         await super().async_added_to_hass()
 
-        # 监听状态更新
+        # 监听状态更新（云端 ws 与局域网 UDP 都推这个信号）
         self.async_on_remove(
             async_dispatcher_connect(
-                self.hass,
-                SIGNAL_STATE_UPDATE,
-                self._handle_state_update
+                self.hass, SIGNAL_STATE_UPDATE, self._handle_state_update
             )
         )
 
-        # 监听命令回显
+        # 监听旧 MQTT 通道的命令回显（老配置条目才有）
         self.async_on_remove(
             async_dispatcher_connect(
-                self.hass,
-                SIGNAL_COMMAND_RECEIVED,
-                self._handle_command
+                self.hass, SIGNAL_COMMAND_RECEIVED, self._handle_command
             )
         )
 
@@ -126,35 +128,43 @@ class VanwardWaterHeaterClimate(ClimateEntity):
         self._apply_temperature(kwargs.get(ATTR_TEMPERATURE))
 
     def _apply_hvac_mode(self, hvac_mode: HVACMode) -> None:
-        """更新状态并通过云接口下发开关指令."""
+        """更新状态并通过云端通道下发开关指令."""
         self._hvac_mode = hvac_mode
         # 同步给共享状态，温度快捷按钮据此判断是否允许调温
         self.state_store.set_power(hvac_mode == HVACMode.HEAT)
         self.async_write_ha_state()
 
-        # 控制指令改走万和云 voiceControl 接口（请求头与请求数据取自 flows.json）
-        if hvac_mode == HVACMode.HEAT:
-            self.cloud_client.send_turn_on()
+        turn_on = hvac_mode == HVACMode.HEAT
+        if self.ws_client is not None:
+            self.hass.async_create_task(self.ws_client.async_set_power(turn_on))
         else:
-            self.cloud_client.send_turn_off()
+            # 老配置条目兜底：走 voiceControl
+            if turn_on:
+                self.cloud_client.send_turn_on()
+            else:
+                self.cloud_client.send_turn_off()
 
         _LOGGER.info("Set water heater mode to: %s", hvac_mode)
 
     def _apply_temperature(self, temperature: Any) -> None:
-        """更新状态并通过云接口下发温度指令."""
+        """更新状态并通过云端通道下发温度指令."""
         if temperature is None:
             return
 
         self._target_temp = int(temperature)
         self.async_write_ha_state()
 
-        # 温度指令以 HTTP POST 发送到万和云 voiceControl 接口
-        self.cloud_client.send_temperature(self._target_temp)
+        if self.ws_client is not None:
+            self.hass.async_create_task(
+                self.ws_client.async_set_temperature(self._target_temp)
+            )
+        else:
+            self.cloud_client.send_temperature(self._target_temp)
         _LOGGER.info("Set target temperature to: %s°C", self._target_temp)
 
     @callback
     def _handle_state_update(self, state: dict) -> None:
-        """Handle state update from UDP listener."""
+        """Handle state update from ws / UDP."""
         changed = False
 
         if "switch" in state:
@@ -182,7 +192,7 @@ class VanwardWaterHeaterClimate(ClimateEntity):
 
     @callback
     def _handle_command(self, command: dict) -> None:
-        """Handle MQTT command messages."""
+        """Handle MQTT command messages（老配置条目）. """
         topic = command.get("topic", "")
         payload = command.get("payload", "")
 

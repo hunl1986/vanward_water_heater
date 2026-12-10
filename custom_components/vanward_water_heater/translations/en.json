@@ -1,114 +1,75 @@
 {
     "config": {
         "abort": {
-            "already_configured": "Device is already configured"
+            "already_configured": "This device has already been added"
         },
         "error": {
-            "cannot_connect": "Failed to connect to MQTT server: {error_msg}",
-            "invalid_auth": "Invalid username or password",
-            "unknown": "Unexpected error: {error_msg}",
-            "invalid_user_id": "Invalid USER_ID (6-64 chars: letters, digits or - _ . :)",
-            "invalid_device_id": "Invalid DEVICE_ID (6-64 chars: letters, digits or - _ . :)",
-            "invalid_namespace": "Invalid NAMESPACE (e.g. Vanward.Iot.Device.Control)",
-            "invalid_message_id": "Invalid messageId (e.g. 15B1E85C-1DA0-4973-8FFB-7BB30AFA1D85)",
-            "invalid_timestamp": "timestamp must be numeric seconds (e.g. 1699845258)",
-            "invalid_signature": "signature must be a 32-character hexadecimal string"
+            "invalid_mobile": "Invalid mobile number, 11 digits required",
+            "invalid_password": "Password is required",
+            "invalid_auth": "Vanward account login failed: {error_msg}",
+            "cannot_connect": "Cannot reach Vanward cloud: {error_msg}",
+            "no_device": "No device found on this Vanward account: {error_msg}",
+            "no_water_heater": "No water heater found: {error_msg}",
+            "mqtt_cannot_connect": "Cannot connect to the MQTT broker: {error_msg}",
+            "unknown": "Unexpected error: {error_msg}"
         },
         "step": {
             "user": {
-                "title": "MQTT connection",
-                "description": "Please enter your MQTT server connection details\n{mqtt_note}",
+                "title": "Vanward account login",
+                "description": "Enter the mobile number and password of the Vanward smart app. All devices on the account are listed after a successful login.\n\nThis is your Vanward account, not the MQTT broker.",
                 "data": {
-                    "host": "MQTT Server IP",
-                    "port": "MQTT Port",
-                    "username": "Username (optional)",
-                    "password": "Password (optional)",
-                    "name": "Device Name"
+                    "mobile": "Mobile number",
+                    "password": "Password"
                 }
             },
-            "api": {
-                "title": "Cloud API credentials (1/3)",
-                "description": "{progress}: USER_ID, DEVICE_ID, NAMESPACE and the turn on/off commands\nMQTT: {mqtt}",
+            "device": {
+                "title": "Select device",
+                "description": "Found {count} water heater(s) on account {account}.\nEach entry shows: alias | device type | model | online state | device id tail.\n\nPick the device to add manually, then the MQTT step follows.\n(Only water heaters are listed; range hoods and other devices are hidden.)",
                 "data": {
-                    "user_id": "Device USER_ID",
-                    "device_id": "Device DEVICE_ID",
-                    "namespace": "Device NAMESPACE",
-                    "on_message_id": "Turn on messageId",
-                    "on_timestamp": "Turn on timestamp",
-                    "on_signature": "Turn on signature",
-                    "off_message_id": "Turn off messageId",
-                    "off_timestamp": "Turn off timestamp",
-                    "off_signature": "Turn off signature"
+                    "device_id": "Device"
                 }
             },
-            "temp_low": {
-                "title": "Temperature commands 30-39°C (2/3)",
-                "description": "{progress}: messageId, timestamp and signature for 30-39°C\nMQTT: {mqtt}",
+            "mqtt": {
+                "title": "MQTT broker",
+                "description": "Selected device: {device}\n\nWith an MQTT broker configured, states are published to MQTT and entities are discovered by Home Assistant.\nLeave the broker address empty to skip MQTT.{error_msg}",
                 "data": {
-                    "30_message_id": "30°C messageId",
-                    "30_timestamp": "30°C timestamp",
-                    "30_signature": "30°C signature",
-                    "31_message_id": "31°C messageId",
-                    "31_timestamp": "31°C timestamp",
-                    "31_signature": "31°C signature",
-                    "32_message_id": "32°C messageId",
-                    "32_timestamp": "32°C timestamp",
-                    "32_signature": "32°C signature",
-                    "33_message_id": "33°C messageId",
-                    "33_timestamp": "33°C timestamp",
-                    "33_signature": "33°C signature",
-                    "34_message_id": "34°C messageId",
-                    "34_timestamp": "34°C timestamp",
-                    "34_signature": "34°C signature",
-                    "35_message_id": "35°C messageId",
-                    "35_timestamp": "35°C timestamp",
-                    "35_signature": "35°C signature",
-                    "36_message_id": "36°C messageId",
-                    "36_timestamp": "36°C timestamp",
-                    "36_signature": "36°C signature",
-                    "37_message_id": "37°C messageId",
-                    "37_timestamp": "37°C timestamp",
-                    "37_signature": "37°C signature",
-                    "38_message_id": "38°C messageId",
-                    "38_timestamp": "38°C timestamp",
-                    "38_signature": "38°C signature",
-                    "39_message_id": "39°C messageId",
-                    "39_timestamp": "39°C timestamp",
-                    "39_signature": "39°C signature"
+                    "host": "Broker address",
+                    "port": "Port",
+                    "username": "Username",
+                    "password": "Password",
+                    "name": "Name"
                 }
+            }
+        }
+    },
+    "entity": {
+        "sensor": {
+            "kgzt": {
+                "name": "Power state"
             },
-            "temp_high": {
-                "title": "Temperature commands 40-48°C (3/3)",
-                "description": "{progress}: messageId, timestamp and signature for 40-48°C, submit to finish\nMQTT: {mqtt}",
-                "data": {
-                    "40_message_id": "40°C messageId",
-                    "40_timestamp": "40°C timestamp",
-                    "40_signature": "40°C signature",
-                    "41_message_id": "41°C messageId",
-                    "41_timestamp": "41°C timestamp",
-                    "41_signature": "41°C signature",
-                    "42_message_id": "42°C messageId",
-                    "42_timestamp": "42°C timestamp",
-                    "42_signature": "42°C signature",
-                    "43_message_id": "43°C messageId",
-                    "43_timestamp": "43°C timestamp",
-                    "43_signature": "43°C signature",
-                    "44_message_id": "44°C messageId",
-                    "44_timestamp": "44°C timestamp",
-                    "44_signature": "44°C signature",
-                    "45_message_id": "45°C messageId",
-                    "45_timestamp": "45°C timestamp",
-                    "45_signature": "45°C signature",
-                    "46_message_id": "46°C messageId",
-                    "46_timestamp": "46°C timestamp",
-                    "46_signature": "46°C signature",
-                    "47_message_id": "47°C messageId",
-                    "47_timestamp": "47°C timestamp",
-                    "47_signature": "47°C signature",
-                    "48_message_id": "48°C messageId",
-                    "48_timestamp": "48°C timestamp",
-                    "48_signature": "48°C signature"
-                }
+            "sdwd": {
+                "name": "Target temperature"
+            },
+            "jswd": {
+                "name": "Inlet temperature"
+            },
+            "dqsw": {
+                "name": "Current water temperature"
+            },
+            "xhzt": {
+                "name": "Circulation state"
+            },
+            "sscs": {
+                "name": "Instant water flow"
+            },
+            "zhsl": {
+                "name": "Total water usage"
+            },
+            "sshq": {
+                "name": "Instant gas flow"
+            },
+            "zhql": {
+                "name": "Total gas usage"
             }
         }
     }

@@ -1,7 +1,7 @@
 {
   "domain": "vanward_water_heater",
   "name": "万和热水器",
-  "version": "1.0.9",
+  "version": "1.1.0",
   "documentation": "https://github.com/hunl1986/vanward_water_heater",
   "issue_tracker": "https://github.com/hunl1986/vanward_water_heater/issues",
   "requirements": ["paho-mqtt>=1.6.1,<3.0"],
