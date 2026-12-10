@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+*.pyo
+.DS_Store
+Thumbs.db
+
+# 本地探测脚本产生的原始报文（可能含账号信息，别提交）
+tools/login_raw.json
